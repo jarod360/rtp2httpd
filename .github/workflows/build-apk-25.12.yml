@@ -91,3 +91,4 @@ jobs:
             --target iptv-seek-redirect \
             --title "rtp2httpd (iptv-seek-redirect) APK for OpenWrt 25.12+ ($TAG)" \
             --notes "rtp2httpd from branch iptv-seek-redirect, built with OpenWrt 25.12.5 SDK (.apk for apk package manager). Install: apk add --allow-untrusted ./<file>.apk"
+# trigger build-apk-25.12
