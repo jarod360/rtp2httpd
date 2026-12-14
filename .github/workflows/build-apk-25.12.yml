@@ -1,0 +1,93 @@
+name: Build rtp2httpd APK (OpenWrt 25.12)
+
+on:
+  push:
+    branches: [iptv-seek-redirect]
+    paths:
+      - '.github/workflows/build-apk-25.12.yml'
+      - 'openwrt-support/**'
+      - 'src/**'
+      - 'CMakeLists.txt'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: OpenWrt 25.12.5 APK ${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - aarch64_cortex-a53
+          - x86_64
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: iptv-seek-redirect
+
+      - name: Build APK with OpenWrt 25.12.5 SDK
+        uses: openwrt/gh-action-sdk@v11
+        env:
+          ARCH: ${{ matrix.arch }}-25.12.5
+          NO_SHFMT_CHECK: true
+          PACKAGES: ${{ matrix.arch == 'x86_64' && 'luci-app-rtp2httpd' || 'rtp2httpd' }}
+          V: sc
+
+      - name: Collect APK packages
+        run: |
+          set -eu
+          ls -la bin/packages/${{ matrix.arch }}/action/
+          mkdir -p dist
+          found=0
+          for apk_file in bin/packages/${{ matrix.arch }}/action/*.apk; do
+            [ -f "$apk_file" ] || continue
+            found=1
+            filename=$(basename "$apk_file")
+            case "$filename" in
+              luci-*) cp "$apk_file" "dist/$filename" ;;
+              *) cp "$apk_file" "dist/${filename%.apk}_${{ matrix.arch }}.apk" ;;
+            esac
+          done
+          test "$found" = 1
+          ls -l dist/
+          sha256sum dist/*.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: rtp2httpd-apk-25.12-${{ matrix.arch }}
+          path: dist/*.apk
+          if-no-files-found: error
+
+  release:
+    name: Publish release with APK assets
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APK artifacts
+        uses: actions/download-artifact@v7
+        with:
+          pattern: rtp2httpd-apk-25.12-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          ls -l dist/
+          TAG="iptv-seek-redirect-apk-25.12-r${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" dist/*.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --target iptv-seek-redirect \
+            --title "rtp2httpd (iptv-seek-redirect) APK for OpenWrt 25.12+ ($TAG)" \
+            --notes "rtp2httpd from branch iptv-seek-redirect, built with OpenWrt 25.12.5 SDK (.apk for apk package manager). Install: apk add --allow-untrusted ./<file>.apk"
